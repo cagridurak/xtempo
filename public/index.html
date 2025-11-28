@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jira Time Tracker - Tempo Alternative</title>
+  <meta name="description" content="Modern time tracking interface for Jira">
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@400;600&display=swap"
+    rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <div class="app-container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-content">
+        <div class="logo">
+          <div class="logo-icon">⏱️</div>
+          <div class="logo-text">
+            <h1>Xtempo</h1>
+          </div>
+        </div>
+        <div class="user-info" id="userInfo">
+          <div class="user-avatar" id="userAvatar">?</div>
+          <div class="user-name" id="userName">Loading...</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="content-wrapper">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="sidebar-section">
+          <h3 class="sidebar-title">🔍 JQL Query</h3>
+          <div class="filter-section">
+            <textarea class="jql-input" id="jqlInput"
+              placeholder="Örnek:&#10;project = PROJ AND status = 'In Progress'&#10;assignee = currentUser()&#10;created >= -7d"
+              rows="4"></textarea>
+            <button class="btn btn-primary" id="searchJqlBtn" style="width: 100%; margin-top: 0.5rem;">
+              Ara
+            </button>
+            <button class="btn btn-secondary" id="clearJqlBtn" style="width: 100%; margin-top: 0.5rem;">
+              Temizle
+            </button>
+          </div>
+        </div>
+
+        <div class="sidebar-section">
+          <h3 class="sidebar-title">📋 Sonuçlar</h3>
+          <div id="jqlResults" class="jql-results">
+            <div class="empty-results">JQL sorgusu girin</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Content Area -->
+      <main class="main-content">
+        <!-- Summary Section -->
+        <section class="summary-section">
+          <div class="summary-grid">
+            <div class="summary-card">
+              <div class="summary-label">Bugün</div>
+              <div class="summary-value" id="todayTotal">0h</div>
+            </div>
+            <div class="summary-card">
+              <div class="summary-label">Bu Hafta</div>
+              <div class="summary-value" id="weekTotal">0h</div>
+            </div>
+            <div class="summary-card">
+              <div class="summary-label">Gün Sayısı</div>
+              <div class="summary-value" id="daysWorked">0</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Controls -->
+        <div class="controls-bar">
+          <div class="week-navigation">
+            <button class="btn btn-secondary btn-icon" id="prevWeek">
+              ‹
+            </button>
+            <div class="week-display" id="weekDisplay">
+              Loading...
+            </div>
+            <button class="btn btn-secondary btn-icon" id="nextWeek">
+              ›
+            </button>
+            <button class="btn btn-secondary btn-icon" id="todayBtn" title="Bugüne Git">
+              📅
+            </button>
+          </div>
+          <button class="btn btn-primary" id="addWorklogBtn">
+            ➕ Zaman Ekle
+          </button>
+        </div>
+
+        <!-- Week View -->
+        <div class="loading" id="loadingState">
+          <div class="spinner"></div>
+        </div>
+
+        <div class="week-view" id="weekView" style="display: none;">
+          <!-- Days will be populated by JavaScript -->
+        </div>
+
+        <!-- Empty State -->
+        <div class="empty-state" id="emptyState" style="display: none;">
+          <div class="empty-state-icon">📋</div>
+          <div class="empty-state-text">Bu hafta henüz worklog kaydı yok</div>
+          <button class="btn btn-primary" onclick="document.getElementById('addWorklogBtn').click()">
+            İlk Kaydı Ekle
+          </button>
+        </div>
+      </main>
+    </div> <!-- End content-wrapper -->
+
+    <!-- Add/Edit Worklog Modal -->
+    <div class="modal-overlay" id="worklogModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h3 class="modal-title" id="modalTitle">Worklog Ekle</h3>
+          <button class="close-btn" id="closeModal">&times;</button>
+        </div>
+
+        <form id="worklogForm">
+          <input type="hidden" id="editWorklogId">
+          <input type="hidden" id="editIssueKey">
+
+          <div class="form-group">
+            <label class="form-label" for="issueSearch">Issue *</label>
+            <div class="autocomplete-wrapper">
+              <input type="text" class="form-input" id="issueSearch"
+                placeholder="Issue arayın veya key girin (örn: PROJ-123)" autocomplete="off" required>
+              <div class="autocomplete-results" id="autocompleteResults"></div>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="timeSpent">Süre *</label>
+            <input type="text" class="form-input" id="timeSpent" placeholder="Örn: 2h, 1h 30m, 2.5h" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="workDate">Tarih *</label>
+            <input type="date" class="form-input" id="workDate" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="workComment">Açıklama</label>
+            <textarea class="form-textarea" id="workComment" placeholder="Ne üzerinde çalıştınız?"></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary" id="cancelBtn">İptal</button>
+            <button type="submit" class="btn btn-primary" id="submitBtn">Kaydet</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="app.js"></script>
+</body>
+
+</html>
