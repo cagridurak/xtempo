@@ -137,16 +137,45 @@ app.get("/api/issues/jql", async (req, res) => {
       "GET",
       `/rest/api/2/search?jql=${encodeURIComponent(
         jql
-      )}&maxResults=50&fields=summary,assignee,status,project`
+      )}&maxResults=50&fields=summary,assignee,status,project,worklog`
     )
 
-    const issues = searchResults.issues.map((issue) => ({
-      key: issue.key,
-      summary: issue.fields.summary,
-      status: issue.fields.status.name,
-      project: issue.fields.project.name,
-      projectKey: issue.fields.project.key,
-    }))
+    // Process each issue to include assignee and worklog hours
+    const issues = await Promise.all(
+      searchResults.issues.map(async (issue) => {
+        // Get assignee information
+        const assignee = issue.fields.assignee
+          ? {
+            name: issue.fields.assignee.displayName,
+            avatarUrl: issue.fields.assignee.avatarUrls?.["48x48"] || "",
+          }
+          : null
+
+        // Get total worklog hours
+        let totalHours = 0
+        try {
+          const worklogData = await jiraRequest(
+            "GET",
+            `/rest/api/2/issue/${issue.key}/worklog`
+          )
+          const totalSeconds = (worklogData.worklogs || []).reduce((sum, wl) => sum + (wl.timeSpentSeconds || 0), 0)
+          totalHours = totalSeconds / 3600 // Convert to hours
+        } catch (error) {
+          console.warn(`Failed to fetch worklog hours for ${issue.key}:`, error.message)
+          // Continue with 0 hours
+        }
+
+        return {
+          key: issue.key,
+          summary: issue.fields.summary,
+          status: issue.fields.status.name,
+          project: issue.fields.project.name,
+          projectKey: issue.fields.project.key,
+          assignee,
+          totalHours,
+        }
+      })
+    )
 
     res.json({ issues, total: searchResults.total })
   } catch (error) {
@@ -309,8 +338,70 @@ app.post("/api/worklogs", async (req, res) => {
       },
     })
   } catch (error) {
+    console.error("Add worklog error:", error.message)
     res.status(500).json({
       error: "Failed to add worklog",
+      details: error.response?.data || error.message,
+    })
+  }
+})
+
+// Create bulk worklogs
+app.post("/api/worklogs/bulk", async (req, res) => {
+  try {
+    const { dates, issueKey, timeSpent, comment } = req.body
+
+    if (!dates || !Array.isArray(dates) || dates.length === 0) {
+      return res.status(400).json({ error: "Dates array is required" })
+    }
+
+    if (!issueKey || !timeSpent) {
+      return res.status(400).json({ error: "Issue key and time spent are required" })
+    }
+
+    const results = {
+      succeeded: [],
+      failed: []
+    }
+
+    // Process each date sequentially
+    for (const date of dates) {
+      try {
+        // Create date object for noon on that date
+        const dateObj = new Date(date + 'T12:00:00');
+
+        // Manual formatting to ensure local time +0300 (Turkey)
+        const pad = (num) => String(num).padStart(2, "0")
+        const year = dateObj.getFullYear()
+        const month = pad(dateObj.getMonth() + 1)
+        const day = pad(dateObj.getDate())
+        const hours = pad(dateObj.getHours())
+        const minutes = pad(dateObj.getMinutes())
+        const seconds = pad(dateObj.getSeconds())
+
+        // Hardcoded +0300 for Turkey/Istanbul time
+        const formattedStarted = `${year}-${month}-${day}T${hours}:${minutes}:${seconds}.000+0300`
+
+        await jiraRequest("POST", `/rest/api/2/issue/${issueKey}/worklog`, {
+          timeSpent,
+          started: formattedStarted,
+          comment: comment || ""
+        })
+
+        results.succeeded.push(date)
+      } catch (error) {
+        console.error(`Failed to log work for ${date}:`, error.message)
+        results.failed.push({
+          date,
+          error: error.response?.data?.errorMessages?.[0] || error.message
+        })
+      }
+    }
+    res.json(results)
+  } catch (error) {
+    console.error("Bulk worklog error:", error.message)
+    res.status(500).json({
+      error: "Failed to create bulk worklogs",
       details: error.response?.data || error.message,
     })
   }
@@ -325,7 +416,24 @@ app.put("/api/worklogs/:issueKey/:worklogId", async (req, res) => {
     const worklogData = {}
     if (timeSpent) worklogData.timeSpent = timeSpent
     if (comment !== undefined) worklogData.comment = comment
-    if (started) worklogData.started = started
+
+    if (started) {
+      // Format date for Jira manually to ensure correct format: YYYY-MM-DDThh:mm:ss.000+0300
+      const dateObj = new Date(started + 'T12:00:00') // Set to noon to avoid timezone shifts affecting the day
+
+      if (!isNaN(dateObj.getTime())) {
+        const pad = (num) => String(num).padStart(2, "0")
+        const year = dateObj.getFullYear()
+        const month = pad(dateObj.getMonth() + 1)
+        const day = pad(dateObj.getDate())
+        const hours = pad(dateObj.getHours())
+        const minutes = pad(dateObj.getMinutes())
+        const seconds = pad(dateObj.getSeconds())
+
+        // Hardcoded +0300 for Turkey/Istanbul time
+        worklogData.started = `${year}-${month}-${day}T${hours}:${minutes}:${seconds}.000+0300`
+      }
+    }
 
     const result = await jiraRequest(
       "PUT",

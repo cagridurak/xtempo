@@ -335,25 +335,25 @@ h4 {
 .logo {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .logo-icon {
-  width: 40px;
-  height: 40px;
-  background: var(--jira-blue);
-  border-radius: 10px;
+  width: 48px;
+  height: 48px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.5rem;
-  box-shadow: var(--shadow-sm);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
 }
 
 .logo-text h1 {
   font-size: 1.5rem;
-  color: var(--jira-blue);
-  font-weight: 700;
+  color: #000;
+  font-weight: 900;
+  font-family: 'League Spartan', sans-serif;
+  letter-spacing: -0.5px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
 }
 
 .user-info {
@@ -706,6 +706,11 @@ h4 {
   box-shadow: var(--shadow-lg);
 }
 
+.summary-card-chart {
+  grid-column: span 2;
+  min-width: 0;
+}
+
 .summary-label {
   font-size: 0.85rem;
   color: var(--gray-600);
@@ -719,6 +724,92 @@ h4 {
   font-weight: 700;
   font-family: var(--font-mono);
   color: var(--jira-blue);
+}
+
+/* Weekly Chart */
+.weekly-chart {
+  position: relative;
+  height: 120px;
+  margin-top: 1rem;
+}
+
+.weekly-chart svg {
+  width: 100%;
+  height: 100%;
+}
+
+.chart-line {
+  fill: none;
+  stroke: var(--jira-blue);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-area {
+  fill: url(#areaGradient);
+  opacity: 0.3;
+}
+
+.chart-point {
+  fill: var(--white);
+  stroke: var(--jira-blue);
+  stroke-width: 2;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.chart-point:hover {
+  r: 6;
+  fill: var(--jira-blue);
+  filter: drop-shadow(0 2px 4px rgba(0, 82, 204, 0.3));
+}
+
+.chart-point-incomplete {
+  stroke: var(--danger);
+}
+
+.chart-point-incomplete:hover {
+  fill: var(--danger);
+}
+
+.chart-grid-line {
+  stroke: var(--gray-200);
+  stroke-width: 1;
+  stroke-dasharray: 2, 2;
+}
+
+.chart-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+}
+
+.chart-label {
+  font-size: 0.7rem;
+  color: var(--gray-600);
+  font-weight: 500;
+  text-align: center;
+  flex: 1;
+}
+
+.chart-tooltip {
+  position: absolute;
+  background: var(--gray-900);
+  color: white;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  z-index: 10;
+  white-space: nowrap;
+}
+
+.chart-tooltip.active {
+  opacity: 1;
 }
 
 /* Modal */
@@ -1026,4 +1117,141 @@ h4 {
 .empty-state-text {
   font-size: 1.1rem;
   margin-bottom: 1.5rem;
+}
+
+/* Saved Filters Section */
+.saved-filters-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.saved-filters-scroll {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.25rem 0;
+  scroll-behavior: smooth;
+  /* Hide scrollbar but keep functionality */
+  scrollbar-width: none;
+  /* Firefox */
+  -ms-overflow-style: none;
+  /* IE and Edge */
+}
+
+.saved-filters-scroll::-webkit-scrollbar {
+  display: none;
+  /* Chrome, Safari, Opera */
+}
+
+.filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--jira-blue-lightest);
+  color: var(--jira-blue);
+  border: 1px solid var(--jira-blue-light);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.filter-btn:hover {
+  background: var(--jira-blue-light);
+  color: white;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-sm);
+}
+
+.filter-btn-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 50%;
+  font-size: 0.7rem;
+  color: var(--danger);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.filter-btn-delete:hover {
+  background: var(--danger);
+  color: white;
+  transform: scale(1.2);
+}
+
+.btn-sm {
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+}
+
+/* Assignee Display in JQL Results */
+.jql-assignee {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--gray-200);
+}
+
+.jql-assignee-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--gray-300);
+}
+
+.jql-assignee-initials {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--gray-400);
+  color: white;
+  font-size: 0.7rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.jql-assignee-name {
+  font-size: 0.75rem;
+  color: var(--gray-700);
+  font-weight: 500;
+}
+
+.jql-assignee-unassigned {
+  font-size: 0.75rem;
+  color: var(--gray-500);
+  font-style: italic;
+}
+
+/* Worklog Count Badge */
+.worklog-count-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  background: var(--success-light);
+  color: var(--success);
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  margin-left: auto;
+}
+
+.worklog-count-badge-zero {
+  background: var(--gray-200);
+  color: var(--gray-600);
 }

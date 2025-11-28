@@ -6,12 +6,14 @@ let selectedIssue = null;
 let currentUser = null;
 let editingWorklog = null;
 let jiraBaseUrl = ''; // Will be fetched from backend
+let savedFilters = []; // Saved JQL filters
 
 // Initialize app
 document.addEventListener('DOMContentLoaded', async () => {
     await loadConfig(); // Load config first
     await loadCurrentUser();
     await loadWorklogs();
+    await loadWeeklyChart(); // Load 5-week chart data
     setupEventListeners();
     setTodayDate();
 
@@ -19,6 +21,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const defaultJql = 'status in (Open, "In Progress", Review, Submitted) AND resolution in (Unresolved, Fixed) AND assignee in (currentUser()) ORDER BY updated DESC';
     document.getElementById('jqlInput').value = defaultJql;
     handleJqlSearch();
+
+    // Initialize Lucide icons
+    if (typeof lucide !== 'undefined') {
+        lucide.createIcons();
+    }
 });
 
 // Setup event listeners
@@ -42,8 +49,13 @@ function setupEventListeners() {
         openWorklogModal();
     });
 
+    // Worklog modal handlers
+    document.getElementById('worklogForm').addEventListener('submit', handleWorklogSubmit);
+    document.getElementById('cancelWorklog').addEventListener('click', closeWorklogModal);
     document.getElementById('closeModal').addEventListener('click', closeWorklogModal);
-    document.getElementById('cancelBtn').addEventListener('click', closeWorklogModal);
+
+    // Period mode toggle
+    document.getElementById('periodMode').addEventListener('change', handlePeriodModeToggle);
 
     document.getElementById('worklogModal').addEventListener('click', (e) => {
         if (e.target.id === 'worklogModal') {
@@ -65,6 +77,7 @@ function setupEventListeners() {
     // JQL query functionality
     document.getElementById('searchJqlBtn').addEventListener('click', handleJqlSearch);
     document.getElementById('clearJqlBtn').addEventListener('click', clearJqlResults);
+    document.getElementById('saveFilterBtn').addEventListener('click', saveCurrentFilter);
 
     // Allow Enter key to search
     document.getElementById('jqlInput').addEventListener('keydown', (e) => {
@@ -72,6 +85,9 @@ function setupEventListeners() {
             handleJqlSearch();
         }
     });
+
+    // Load saved filters
+    loadSavedFilters();
 }
 
 // Load current user
@@ -161,6 +177,13 @@ function renderWeekView() {
 
         weekView.appendChild(dayCard);
     }
+
+    // Initialize icons after rendering
+    setTimeout(() => {
+        if (typeof lucide !== 'undefined') {
+            lucide.createIcons();
+        }
+    }, 100);
 }
 
 // Load app config
@@ -185,7 +208,7 @@ function renderWorklogItem(worklog) {
         <span class="issue-key">${worklog.issueKey}</span>
         <span class="worklog-time">${worklog.timeSpent}</span>
         <a href="${jiraUrl}" target="_blank" class="jira-link-btn" title="Jira'da Aç" onclick="event.stopPropagation()">
-          🔗
+          <i data-lucide="external-link" style="width: 14px; height: 14px;"></i>
         </a>
       </div>
       <div class="worklog-summary">${worklog.issueSummary}</div>
@@ -228,7 +251,7 @@ window.openEditWorklog = async function (worklogId, issueKey) {
     document.getElementById('issueSearch').value = `${issueKey} - ${worklog.issueSummary}`;
     document.getElementById('timeSpent').value = worklog.timeSpent;
     document.getElementById('workDate').value = worklog.date;
-    document.getElementById('workComment').value = worklog.comment || '';
+    document.getElementById('comment').value = worklog.comment || '';
 
     // Add delete button
     const formActions = document.querySelector('.form-actions');
@@ -257,7 +280,7 @@ function closeWorklogModal() {
     selectedIssue = null;
 }
 
-// Handle worklog submit
+// Handle worklog form submit
 async function handleWorklogSubmit(e) {
     e.preventDefault();
 
@@ -266,58 +289,51 @@ async function handleWorklogSubmit(e) {
     const timeSpent = document.getElementById('timeSpent').value.trim();
     const workDate = document.getElementById('workDate').value;
     const comment = document.getElementById('workComment').value.trim();
+    const isPeriodMode = document.getElementById('periodMode').checked;
 
     if (!issueKey) {
         showToast('Lütfen bir issue seçin', 'error');
         return;
     }
 
-    // Create ISO datetime string
-    const startedDateTime = new Date(workDate + 'T12:00:00').toISOString();
-
-    const payload = {
-        issueKey,
-        timeSpent,
-        started: startedDateTime,
-        comment: comment || undefined
-    };
+    if (!timeSpent || !workDate) {
+        showToast('Lütfen tüm gerekli alanları doldurun', 'error');
+        return;
+    }
 
     try {
         document.getElementById('submitBtn').disabled = true;
         document.getElementById('submitBtn').textContent = 'Kaydediliyor...';
 
-        let response;
-        if (worklogId) {
-            // Update existing worklog
-            response = await fetch(`/api/worklogs/${issueKey}/${worklogId}`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-        } else {
-            // Create new worklog
-            response = await fetch('/api/worklogs', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-        }
+        // Create new worklog
+        response = await fetch('/api/worklogs', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                issueKey: selectedIssue.key,
+                timeSpent,
+                started: workDate,
+                comment
+            })
+        });
 
         const data = await response.json();
 
-        if (response.ok) {
-            showToast(worklogId ? 'Worklog güncellendi' : 'Worklog eklendi', 'success');
-            closeWorklogModal();
-            await loadWorklogs();
-        } else {
-            showToast(data.error || 'İşlem başarısız', 'error');
+        if (!response.ok) {
+            throw new Error(data.error || 'Worklog eklenemedi');
         }
-    } catch (error) {
-        console.error('Failed to save worklog:', error);
-        showToast('Bir hata oluştu', 'error');
+
+        showToast('Worklog başarıyla eklendi', 'success');
+        closeWorklogModal();
+        await loadWorklogs();
+    }
+    catch (error) {
+        console.error('Worklog submit error:', error);
+        showToast('Hata: ' + error.message, 'error');
     } finally {
         document.getElementById('submitBtn').disabled = false;
-        document.getElementById('submitBtn').textContent = 'Kaydet';
     }
 }
 
@@ -411,10 +427,17 @@ function updateSummary() {
 
 // Update week display
 function updateWeekDisplay() {
-    const startDate = formatDateDisplay(currentWeekStart);
-    const friday = new Date(currentWeekStart.getTime() + 4 * 24 * 60 * 60 * 1000);
-    const endDate = formatDateDisplay(friday);
-    document.getElementById('weekDisplay').textContent = `${startDate} - ${endDate}`;
+    const weekEnd = new Date(currentWeekStart);
+    weekEnd.setDate(currentWeekStart.getDate() + 6);
+
+    const options = { day: 'numeric', month: 'long', year: 'numeric' };
+    const startStr = currentWeekStart.toLocaleDateString('tr-TR', options);
+    const endStr = weekEnd.toLocaleDateString('tr-TR', options);
+
+    // Calculate week number
+    const weekNum = getWeekNumber(currentWeekStart);
+
+    document.getElementById('weekDisplay').textContent = `${startStr} - ${endStr} (W${weekNum})`;
 }
 
 // Utility functions
@@ -509,25 +532,71 @@ async function handleJqlSearch() {
             return;
         }
 
-        resultsContainer.innerHTML = issues.map(issue => `
-            <div class="jql-issue-card" draggable="true" ondragstart="handleDragStart(event, '${issue.key}', '${escapeHtml(issue.summary)}')">
-                <div class="jql-issue-header">
-                    <span class="jql-issue-key">${issue.key}</span>
-                    <a href="${jiraBaseUrl}/browse/${issue.key}" 
-                       target="_blank" 
-                       class="jql-link-btn" 
-                       title="Jira'da Aç"
-                       onclick="event.stopPropagation()">
-                        🔗
-                    </a>
+        resultsContainer.innerHTML = issues.map(issue => {
+            // Assignee HTML
+            let assigneeHtml = '';
+            if (issue.assignee && issue.assignee.name) {
+                if (issue.assignee.avatarUrl) {
+                    assigneeHtml = `
+                        <div class="jql-assignee">
+                            <img src="${issue.assignee.avatarUrl}" alt="${escapeHtml(issue.assignee.name)}" class="jql-assignee-avatar" onerror="this.style.display='none'" />
+                            <span class="jql-assignee-name">${escapeHtml(issue.assignee.name)}</span>
+                        </div>
+                    `;
+                } else {
+                    const initials = issue.assignee.name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2);
+                    assigneeHtml = `
+                        <div class="jql-assignee">
+                            <div class="jql-assignee-initials">${initials}</div>
+                            <span class="jql-assignee-name">${escapeHtml(issue.assignee.name)}</span>
+                        </div>
+                    `;
+                }
+            } else {
+                assigneeHtml = `
+                    <div class="jql-assignee">
+                        <span class="jql-assignee-unassigned">Atanmamış</span>
+                    </div>
+                `;
+            }
+
+            // Worklog hours badge
+            const totalHours = issue.totalHours || 0;
+            const formattedHours = totalHours === 0 ? '0h' : (totalHours < 1 ? `${Math.round(totalHours * 60)}m` : `${totalHours.toFixed(1)}h`);
+            const worklogBadgeClass = totalHours === 0 ? 'worklog-count-badge worklog-count-badge-zero' : 'worklog-count-badge';
+            const worklogBadge = `<span class="${worklogBadgeClass}" title="Toplam Worklog Süresi"><i data-lucide="clock" style="width: 12px; height: 12px;"></i> ${formattedHours}</span>`;
+
+            return `
+                <div class="jql-issue-card" draggable="true" ondragstart="handleDragStart(event, '${issue.key}', '${escapeHtml(issue.summary)}')">
+                    <div class="jql-issue-header">
+                        <span class="jql-issue-key">${issue.key}</span>
+                        <div style="display: flex; gap: 0.5rem; align-items: center;">
+                            ${worklogBadge}
+                            <a href="${jiraBaseUrl}/browse/${issue.key}" 
+                               target="_blank" 
+                               class="jql-link-btn" 
+                               title="Jira'da Aç"
+                               onclick="event.stopPropagation()">
+                                <i data-lucide="external-link" style="width: 14px; height: 14px;"></i>
+                            </a>
+                        </div>
+                    </div>
+                    <div class="jql-issue-summary">${escapeHtml(issue.summary)}</div>
+                    <div class="jql-issue-meta">
+                        <span class="jql-status">${escapeHtml(issue.status)}</span>
+                        ${issue.project ? `<span class="jql-project">${escapeHtml(issue.project)}</span>` : ''}
+                    </div>
+                    ${assigneeHtml}
                 </div>
-                <div class="jql-issue-summary">${issue.summary}</div>
-                <div class="jql-issue-meta">
-                    <span class="jql-status">${issue.status}</span>
-                    ${issue.project ? `<span class="jql-project">${issue.project}</span>` : ''}
-                </div>
-            </div>
-        `).join('');
+            `;
+        }).join('');
+
+        // Re-initialize icons after rendering
+        setTimeout(() => {
+            if (typeof lucide !== 'undefined') {
+                lucide.createIcons();
+            }
+        }, 100);
 
         showToast(`${issues.length} issue bulundu`, 'success');
     } catch (error) {
@@ -577,3 +646,434 @@ window.handleDrop = function (e, dateStr) {
         console.error('Drop error:', error);
     }
 };
+
+// Saved Filters Functions
+function loadSavedFilters() {
+    try {
+        const stored = localStorage.getItem('jqlSavedFilters');
+        savedFilters = stored ? JSON.parse(stored) : [];
+        renderSavedFilters();
+    } catch (error) {
+        console.error('Failed to load saved filters:', error);
+        savedFilters = [];
+    }
+}
+
+function renderSavedFilters() {
+    const container = document.getElementById('savedFiltersScroll');
+
+    if (savedFilters.length === 0) {
+        container.innerHTML = '<div style="color: var(--gray-500); font-size: 0.8rem; padding: 0.5rem;">Henüz kayıtlı filtre yok</div>';
+        return;
+    }
+
+    container.innerHTML = savedFilters.map((filter, index) => `
+        <div class="filter-btn" onclick="applySavedFilter(${index})">
+            <span>${filter.name}</span>
+            <span class="filter-btn-delete" onclick="event.stopPropagation(); deleteFilter(${index})" title="Sil">×</span>
+        </div>
+    `).join('');
+}
+
+function saveCurrentFilter() {
+    const jqlQuery = document.getElementById('jqlInput').value.trim();
+
+    if (!jqlQuery) {
+        showToast('Lütfen bir JQL sorgusu girin', 'error');
+        return;
+    }
+
+    const filterName = prompt('Filtre adı:');
+    if (!filterName) return;
+
+    // Check if filter already exists
+    const existingIndex = savedFilters.findIndex(f => f.name === filterName);
+    if (existingIndex !== -1) {
+        if (!confirm('Bu isimde bir filtre zaten var. Üzerine yazılsın mı?')) {
+            return;
+        }
+        savedFilters[existingIndex] = { name: filterName, jql: jqlQuery };
+    } else {
+        savedFilters.push({ name: filterName, jql: jqlQuery });
+    }
+
+    // Save to localStorage
+    try {
+        localStorage.setItem('jqlSavedFilters', JSON.stringify(savedFilters));
+        renderSavedFilters();
+        showToast('Filtre kaydedildi', 'success');
+    } catch (error) {
+        console.error('Failed to save filter:', error);
+        showToast('Filtre kaydedilemedi', 'error');
+    }
+}
+
+window.deleteFilter = function (index) {
+    if (!confirm('Bu filtreyi silmek istediğinizden emin misiniz?')) {
+        return;
+    }
+
+    savedFilters.splice(index, 1);
+
+    try {
+        localStorage.setItem('jqlSavedFilters', JSON.stringify(savedFilters));
+        renderSavedFilters();
+        showToast('Filtre silindi', 'success');
+    } catch (error) {
+        console.error('Failed to delete filter:', error);
+        showToast('Filtre silinemedi', 'error');
+    }
+};
+
+window.applySavedFilter = function (index) {
+    const filter = savedFilters[index];
+    if (!filter) return;
+
+    document.getElementById('jqlInput').value = filter.jql;
+    handleJqlSearch();
+};
+
+// Weekly Chart Functions
+async function loadWeeklyChart() {
+    try {
+        const chartContainer = document.getElementById('weeklyChart');
+        chartContainer.innerHTML = '<div class="loading-results"><div class="spinner"></div></div>';
+
+        // Calculate last 5 weeks
+        const weeks = [];
+        for (let i = 4; i >= 0; i--) {
+            const weekStart = new Date();
+            weekStart.setDate(weekStart.getDate() - (i * 7));
+            const monday = getMonday(weekStart);
+            const sunday = getSunday(monday);
+
+            weeks.push({
+                start: formatDate(monday),
+                end: formatDate(sunday),
+                label: i === 0 ? 'Bu Hafta' : `${monday.getDate()}/${monday.getMonth() + 1}`
+            });
+        }
+
+        // Fetch worklogs for each week
+        const weeklyData = await Promise.all(
+            weeks.map(async (week) => {
+                try {
+                    const response = await fetch(`/api/worklogs?startDate=${week.start}&endDate=${week.end}`);
+                    const data = await response.json();
+                    const totalSeconds = (data.worklogs || []).reduce((sum, wl) => sum + wl.timeSpentSeconds, 0);
+                    const totalHours = totalSeconds / 3600;
+
+                    return {
+                        label: week.label,
+                        hours: totalHours,
+                        formatted: formatSeconds(totalSeconds)
+                    };
+                } catch (error) {
+                    console.error('Failed to fetch week data:', error);
+                    return { label: week.label, hours: 0, formatted: '0h' };
+                }
+            })
+        );
+
+        renderWeeklyChart(weeklyData);
+    } catch (error) {
+        console.error('Failed to load weekly chart:', error);
+        document.getElementById('weeklyChart').innerHTML = '<div style="color: var(--gray-500); font-size: 0.8rem;">Grafik yüklenemedi</div>';
+    }
+}
+
+let weeklyChartInstance = null;
+
+function renderWeeklyChart(weeklyData) {
+    const canvas = document.getElementById('weeklyChart');
+
+    if (!weeklyData || weeklyData.length === 0) {
+        canvas.style.display = 'none';
+        return;
+    }
+
+    canvas.style.display = 'block';
+
+    // Destroy existing chart if any
+    if (weeklyChartInstance) {
+        weeklyChartInstance.destroy();
+    }
+
+    const expectedWeeklyHours = 40;
+
+    // Calculate week numbers (son 5 hafta)
+    const weekNumbers = [];
+    const today = new Date();
+    for (let i = 4; i >= 0; i--) {
+        const weekDate = new Date(today);
+        weekDate.setDate(weekDate.getDate() - (i * 7));
+        const weekNumber = getWeekNumber(weekDate);
+        weekNumbers.push(`W${weekNumber}`);
+    }
+
+    // Prepare data
+    const hours = weeklyData.map(w => w.hours);
+    const colors = weeklyData.map(w => w.hours < expectedWeeklyHours ? 'rgba(222, 53, 11, 1)' : 'rgba(0, 82, 204, 1)');
+
+    // Create gradient
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 100);
+    gradient.addColorStop(0, 'rgba(76, 154, 255, 0.4)');
+    gradient.addColorStop(1, 'rgba(76, 154, 255, 0.05)');
+
+    // Create chart
+    weeklyChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: weekNumbers,
+            datasets: [{
+                label: 'Saat',
+                data: hours,
+                borderColor: 'rgb(0, 82, 204)',
+                backgroundColor: gradient,
+                borderWidth: 3,
+                fill: true,
+                tension: 0.5, // Very smooth curves
+                pointBackgroundColor: colors,
+                pointBorderColor: colors,
+                pointRadius: 5,
+                pointHoverRadius: 7,
+                pointBorderWidth: 0,
+                pointHoverBorderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            },
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                    padding: 12,
+                    titleFont: {
+                        size: 13,
+                        weight: '600'
+                    },
+                    bodyFont: {
+                        size: 14,
+                        weight: '700'
+                    },
+                    displayColors: false,
+                    callbacks: {
+                        title: function (tooltipItems) {
+                            const index = tooltipItems[0].dataIndex;
+                            return weeklyData[index].label;
+                        },
+                        label: function (context) {
+                            return context.parsed.y.toFixed(1) + ' saat';
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    display: false, // Hide Y axis completely
+                    beginAtZero: true
+                },
+                x: {
+                    grid: {
+                        display: false
+                    },
+                    ticks: {
+                        font: {
+                            size: 11,
+                            weight: '500'
+                        },
+                        color: '#7A869A'
+                    }
+                }
+            }
+        }
+    });
+}
+
+// Helper function to get week number
+function getWeekNumber(date) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+
+// Period Mode Functions
+function handlePeriodModeToggle(e) {
+    const isPeriodMode = e.target.checked;
+    const endDateGroup = document.getElementById('endDateGroup');
+    const endDateInput = document.getElementById('endDate');
+
+    if (isPeriodMode) {
+        endDateGroup.style.display = 'block';
+        endDateInput.required = true;
+
+        // Set end date to same as start date by default
+        const startDate = document.getElementById('workDate').value;
+        if (startDate) {
+            endDateInput.value = startDate;
+        }
+    } else {
+        endDateGroup.style.display = 'none';
+        endDateInput.required = false;
+        endDateInput.value = '';
+    }
+}
+
+function getDateRange(startDateStr, endDateStr) {
+    const dates = [];
+    const startDate = new Date(startDateStr);
+    const endDate = new Date(endDateStr);
+
+    // Validate
+    if (startDate > endDate) {
+        return null;
+    }
+
+    // Generate all dates between start and end (inclusive)
+    let currentDate = new Date(startDate);
+    while (currentDate <= endDate) {
+        dates.push(formatDate(new Date(currentDate)));
+        currentDate.setDate(currentDate.getDate() + 1);
+    }
+
+    return dates;
+}
+
+async function createBulkWorklogs(dates, issueKey, timeSpent, comment) {
+    try {
+        const response = await fetch('/api/worklogs/bulk', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                dates,
+                issueKey,
+                timeSpent,
+                comment
+            })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            throw new Error(result.error || 'Bulk worklog oluşturulamadı');
+        }
+
+        return result;
+    } catch (error) {
+        console.error('Bulk worklog error:', error);
+        throw error;
+    }
+}
+
+async function handleWorklogSubmit(event) {
+    event.preventDefault();
+    document.getElementById('submitBtn').disabled = true;
+
+    try {
+        // Get issue key from selected issue or hidden edit field
+        const issueKey = selectedIssue?.key || document.getElementById('editIssueKey').value;
+        const timeSpent = document.getElementById('timeSpent').value.trim();
+        const workDate = document.getElementById('workDate').value;
+        const comment = document.getElementById('comment').value;
+        const isPeriodMode = document.getElementById('periodMode').checked;
+        const endDate = document.getElementById('endDate').value;
+
+        if (!issueKey) {
+            showToast('Lütfen bir issue seçin', 'error');
+            return;
+        }
+
+        if (!timeSpent || !workDate) {
+            showToast('Lütfen tüm gerekli alanları doldurun', 'error');
+            return;
+        }
+
+        // We already have the issue key, no need to fetch details again if we have selectedIssue
+        // If we only have issueKey string (from edit), we might want to ensure we have details, 
+        // but for worklog creation/update, key is enough.
+
+        // If selectedIssue is null but we have issueKey (edit mode), create a minimal object
+        const currentIssue = selectedIssue || { key: issueKey };
+        const worklogId = document.getElementById('editWorklogId').value;
+
+        let response;
+
+        if (isPeriodMode) {
+            if (!endDate) {
+                showToast('Lütfen bitiş tarihini seçin', 'error');
+                return;
+            }
+            const dates = getDateRange(workDate, endDate);
+            if (!dates || dates.length === 0) {
+                showToast('Geçersiz tarih aralığı', 'error');
+                return;
+            }
+
+            const bulkResult = await createBulkWorklogs(dates, currentIssue.key, timeSpent, comment);
+            showToast(`${bulkResult.succeeded.length} worklog başarıyla eklendi`, 'success');
+
+            if (bulkResult.failed && bulkResult.failed.length > 0) {
+                showToast(`${bulkResult.failed.length} worklog eklenemedi`, 'warning');
+            }
+
+            closeWorklogModal();
+            await loadWorklogs();
+        } else {
+            if (worklogId) {
+                // Update existing worklog
+                response = await fetch(`/api/worklogs/${currentIssue.key}/${worklogId}`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        timeSpent,
+                        started: workDate,
+                        comment
+                    })
+                });
+            } else {
+                // Create new worklog
+                response = await fetch('/api/worklogs', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        issueKey: currentIssue.key,
+                        timeSpent,
+                        started: workDate,
+                        comment
+                    })
+                });
+            }
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || 'Worklog işlemi başarısız');
+            }
+
+            showToast(worklogId ? 'Worklog güncellendi' : 'Worklog eklendi', 'success');
+            closeWorklogModal();
+            await loadWorklogs();
+        }
+    } catch (error) {
+        console.error('Worklog submit error:', error);
+        showToast('Hata: ' + error.message, 'error');
+    } finally {
+        document.getElementById('submitBtn').disabled = false;
+    }
+}
