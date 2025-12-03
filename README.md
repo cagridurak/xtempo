@@ -1,6 +1,5 @@
 # Jira Tempo Alternative
 
-![Uygulama Ekran Görüntüsü](https://via.placeholder.com/800x400?text=Uygulama+Ekran+Goruntusu)
 
 Modern web arayüzü ile Jira worklog yönetimi.
 
