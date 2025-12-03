@@ -19,6 +19,11 @@ const JIRA_AUTH = Buffer.from(
 ).toString("base64")
 
 // Helper function to make Jira API requests
+const normalizeTimeSpent = (value) => {
+  if (typeof value !== "string") return ""
+  return value.trim().toLowerCase()
+}
+
 async function jiraRequest(method, endpoint, data = null) {
   try {
     const config = {
@@ -283,13 +288,16 @@ app.get("/api/worklogs/issue/:issueKey", async (req, res) => {
 // Add new worklog
 app.post("/api/worklogs", async (req, res) => {
   try {
-    const { issueKey, timeSpent, comment, started } = req.body
+    const { issueKey, timeSpent: rawTimeSpent, comment, started } = req.body
 
-    if (!issueKey || !timeSpent) {
+    if (!issueKey || !rawTimeSpent) {
       return res
         .status(400)
         .json({ error: "issueKey and timeSpent are required" })
     }
+
+    // Normalize timeSpent (fixes "1H" -> "1h")
+    const timeSpent = normalizeTimeSpent(rawTimeSpent)
 
     // Format date for Jira manually to ensure correct format: YYYY-MM-DDThh:mm:ss.000+0300
     const dateObj = new Date(started)
