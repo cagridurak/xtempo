@@ -227,6 +227,9 @@ function openWorklogModal(date = null) {
     document.getElementById('editWorklogId').value = '';
     document.getElementById('editIssueKey').value = '';
 
+    const periodCheckbox = document.getElementById('periodMode');
+    periodCheckbox.checked = false;
+    handlePeriodModeToggle({ target: periodCheckbox });
     if (date) {
         document.getElementById('workDate').value = date;
     } else {
